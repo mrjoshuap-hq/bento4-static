@@ -131,6 +131,11 @@ bento4_platform_tag() {
   printf '%s\n' "$tag"
 }
 
+# Production GitHub Release / git tag for the current pin, e.g. bento4-1.6.0.0-gebe3afb7-build1.
+bento4_release_tag() {
+  printf '%s-build%s\n' "$(bento4_identity)" "$BUILD_NUMBER"
+}
+
 strip_python_bytecode() {
   local dir="$1"
   [[ -d "$dir" ]] || return 0
@@ -178,6 +183,26 @@ ghcr_manifest_status() {
     -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.docker.distribution.manifest.list.v2+json" \
     "https://ghcr.io/v2/${repo}/manifests/${tag}")"
   printf '%s\n' "$status"
+}
+
+# Prints the immutable sha256 digest for an existing GHCR tag. Fails if missing.
+ghcr_manifest_digest() {
+  local image="$1" tag="$2" repo="${1#ghcr.io/}" token headers status digest
+  token="$(ghcr_registry_token "$image")"
+  headers="$(mktemp)"
+  status="$(curl -sS -D "$headers" -o /tmp/bento4-static-ghcr-manifest.json -w '%{http_code}' \
+    -H "Authorization: Bearer ${token}" \
+    -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.docker.distribution.manifest.list.v2+json" \
+    "https://ghcr.io/v2/${repo}/manifests/${tag}")"
+  if [[ "$status" != "200" ]]; then
+    rm -f "$headers"
+    die "GHCR digest lookup failed for ${image}:${tag} (HTTP ${status})"
+  fi
+  digest="$(awk 'tolower($0) ~ /^docker-content-digest:/ { gsub("\r", "", $2); print $2; exit }' "$headers")"
+  rm -f "$headers"
+  [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] \
+    || die "missing or invalid GHCR digest for ${image}:${tag}"
+  printf '%s\n' "$digest"
 }
 
 ghcr_list_tags() {

@@ -14,10 +14,12 @@ Dev rebuilds publish `bento4-<version>-g<commit8>-dev.<run_id>-linux-<arch>` and
 
 ## Publishing
 
-[`.github/workflows/build.yml`](../.github/workflows/build.yml) is `workflow_dispatch` only. `reason` is required and is written to `BUILDINFO.json`.
+[`.github/workflows/build.yml`](../.github/workflows/build.yml) starts a production build when `pins/bento4.pin` changes on `main`, and also accepts `workflow_dispatch`. Dispatch `reason` is required and is written to `BUILDINFO.json`. A pin-change push uses the reason `automatic production rebuild after pin change`.
 
-- `dev: true` (the default) publishes to the `-dev` package.
-- `dev: false` publishes production tags and is allowed only from `refs/heads/main`. Non-dev publishing uses the GitHub environment named `release`.
+- `dev: true` (the dispatch default) publishes to the `-dev` package.
+- Production publishing is allowed only from `refs/heads/main` and uses the GitHub environment named `release`.
+- Each architecture job also packages deterministic `<tag>.tar.gz` and `<tag>-source.tar.gz` archives. Dev tarballs are workflow artifacts only.
+- After a successful production matrix, `release-draft` creates or updates a draft GitHub Release. The workflow never publishes that draft.
 
 A workflow run fails if either target tag already exists in GHCR. Tags are never overwritten. Each architecture job builds and verifies the binary and the source bundle before pushing either image, then pushes the binary and then the source. If the source push fails, the job fails and reports the unpaired tag. Nothing is deleted.
 

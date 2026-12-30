@@ -32,12 +32,11 @@ AES notice. Host glibc remains dynamically linked.
 Corresponding source
 --------------------
 
-Publishing is not enabled in this slice. Once publishing lands, the
-complete corresponding source for each Linux binary tag `<tag>` will
-be offered as the paired `<tag>-source` image on GHCR and as a paired
+The complete corresponding source for each Linux binary tag `<tag>`
+is offered as the paired `<tag>-source` image on GHCR and as a paired
 `-source` release tarball.
 
-Planned tags for the current pin (not published yet):
+Planned tags for the current pin:
 
 - bento4-1.6.0.0-gebe3afb7-build1-linux-amd64
 - bento4-1.6.0.0-gebe3afb7-build1-linux-amd64-source

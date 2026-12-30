@@ -22,6 +22,15 @@ UTILDIR="${OUTDIR}/utils"
 MAX_GLIBC_VERSION="2.39"
 
 need_cmd file; need_cmd readelf; need_cmd ldd; need_cmd python3; need_cmd ffmpeg; need_cmd docker
+WORKDIR=""
+cleanup_verify() {
+  strip_python_bytecode "$OUTDIR" || true
+  if [[ -n "${WORKDIR}" ]]; then
+    rm -rf "$WORKDIR"
+  fi
+}
+trap cleanup_verify EXIT
+strip_python_bytecode "$OUTDIR"
 [[ -d "$BINDIR" && -d "$UTILDIR" && -f "${OUTDIR}/BUILDINFO.json" ]] || die "incomplete build output"
 [[ -f "${OUTDIR}/licenses/LICENSE.txt" && -f "${OUTDIR}/licenses/AES-Brian-Gladman.txt" \
   && -f "${OUTDIR}/licenses/GCC-RUNTIME-LIBRARY-EXCEPTION.txt" ]] || die "missing license files"
@@ -45,11 +54,22 @@ for wrapper in "${WRAPPERS[@]}"; do
     || die "$wrapper is not a bash script: $shebang"
   file -b "${BINDIR}/${wrapper}" | grep -qi 'shell script' || die "$wrapper is not a shell script"
 done
+SOURCES="${SOURCES:-${ROOT}/work/sources/bento4}"
+SRC="${SOURCES}/src"
+[[ -d "${SRC}/Source/Python/utils" ]] || bash "${ROOT}/scripts/fetch_sources.sh" "$SOURCES"
 shopt -s nullglob
+expected_utils=( "${SRC}/Source/Python/utils/"*.py )
 utils=( "${UTILDIR}/"*.py )
 bin_entries=( "${BINDIR}/"* )
 shopt -u nullglob
-[[ "${#utils[@]}" -ge 1 && -x "${UTILDIR}/mp4-hls.py" ]] || die "utils layout is incomplete"
+[[ "${#expected_utils[@]}" -gt 0 ]] || die "pinned source has no Python utils"
+[[ "${#utils[@]}" -eq "${#expected_utils[@]}" ]] \
+  || die "utils/ has ${#utils[@]} Python files, expected ${#expected_utils[@]}"
+for util in "${expected_utils[@]}"; do
+  name="$(basename "$util")"
+  [[ -f "${UTILDIR}/${name}" ]] || die "missing Python utility: $name"
+done
+[[ -x "${UTILDIR}/mp4-hls.py" ]] || die "utils/mp4-hls.py is missing or not executable"
 [[ "${#bin_entries[@]}" -eq 29 ]] || die "bin/ has ${#bin_entries[@]} entries, expected 29"
 
 python3 - "${OUTDIR}/BUILDINFO.json" "$BENTO4_COMMIT" "$BENTO4_SHA256" "$BUILD_NUMBER" "$PLATFORM" <<'PY'
@@ -143,7 +163,6 @@ check_cmd 0 'Version 2.0.0 r641' '' "${BINDIR}/mp4dash" --help
 check_cmd 0 '' '' "${BINDIR}/mp4hls" --help
 
 WORKDIR="$(mktemp -d)"
-trap 'rm -rf "$WORKDIR"' EXIT
 ffmpeg -hide_banner -y -f lavfi -i "testsrc=duration=8:size=320x240:rate=25" \
   -f lavfi -i "sine=frequency=1000:duration=8" -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest \
   "${WORKDIR}/smoke.mp4"

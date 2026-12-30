@@ -7,7 +7,7 @@
 - A binary tag and its `-source` pair are retained together. Neither image is deleted, pruned, or garbage-collected without the other.
 - Keep at least the last 3 published builds, plus every build that MediaCMS references.
 - This repository has no automated pruning job. Any deletion is a manual owner action on an exact list of pairs, never while referenced.
-- [`scripts/check_pairs.sh`](../scripts/check_pairs.sh) is a dry-run report only. It lists binary tags whose `-source` pair is missing and `-source` tags whose binary is missing. It never deletes, retags, or otherwise mutates GHCR.
+- [`scripts/check_pairs.sh`](../scripts/check_pairs.sh) is a dry-run report only. It lists binary tags whose `-source` pair is missing and `-source` tags whose binary is missing, and exits non-zero when a pair is incomplete. It never deletes, retags, or otherwise mutates GHCR.
 
 ## Manual deletion
 

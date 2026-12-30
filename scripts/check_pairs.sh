@@ -80,4 +80,7 @@ for tag in "${TAGS[@]}"; do
 done
 [[ "$missing_binary" -eq 0 ]] && printf '  none\n'
 printf '\nTags inspected: %s\n' "${#TAGS[@]}"
+if [[ "$missing_source" -ne 0 || "$missing_binary" -ne 0 ]]; then
+  die "unpaired GHCR tags found; nothing was deleted"
+fi
 exit 0
