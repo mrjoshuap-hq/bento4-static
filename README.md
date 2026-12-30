@@ -16,10 +16,10 @@ Once publishing lands, each Linux architecture will use this scheme, with a pair
 
 | Platform | Planned binary tag | Planned corresponding-source tag |
 | --- | --- | --- |
-| `linux/amd64` | `bento4-<version>-<commit12>-build<N>-linux-amd64` | `bento4-<version>-<commit12>-build<N>-linux-amd64-source` |
-| `linux/arm64` | `bento4-<version>-<commit12>-build<N>-linux-arm64` | `bento4-<version>-<commit12>-build<N>-linux-arm64-source` |
+| `linux/amd64` | `bento4-<version>-g<commit8>-build<N>-linux-amd64` | `bento4-<version>-g<commit8>-build<N>-linux-amd64-source` |
+| `linux/arm64` | `bento4-<version>-g<commit8>-build<N>-linux-arm64` | `bento4-<version>-g<commit8>-build<N>-linux-arm64-source` |
 
-For the current pin that is `bento4-1.6.0.0-ebe3afb759a9-build1-linux-<arch>` and the matching `-source` tag. `<N>` is `BUILD_NUMBER` from the pin file. These tags are not published yet.
+For the current pin that is `bento4-1.6.0.0-gebe3afb7-build1-linux-<arch>` and the matching `-source` tag. `<N>` is `BUILD_NUMBER` from the pin file. These tags are not published yet.
 
 ## Local build
 

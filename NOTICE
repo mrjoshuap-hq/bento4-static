@@ -39,10 +39,10 @@ be offered as the paired `<tag>-source` image on GHCR and as a paired
 
 Planned tags for the current pin (not published yet):
 
-- bento4-1.6.0.0-ebe3afb759a9-build1-linux-amd64
-- bento4-1.6.0.0-ebe3afb759a9-build1-linux-amd64-source
-- bento4-1.6.0.0-ebe3afb759a9-build1-linux-arm64
-- bento4-1.6.0.0-ebe3afb759a9-build1-linux-arm64-source
+- bento4-1.6.0.0-gebe3afb7-build1-linux-amd64
+- bento4-1.6.0.0-gebe3afb7-build1-linux-amd64-source
+- bento4-1.6.0.0-gebe3afb7-build1-linux-arm64
+- bento4-1.6.0.0-gebe3afb7-build1-linux-arm64-source
 
 Until those artifacts are published, the corresponding source is the
 pinned Bento4 commit identified above, together with this repository's

@@ -108,7 +108,7 @@ require_native_linux() {
 bento4_platform_tag() {
   local platform="$1" source_pair="${2:-false}" tag
   validate_linux_platform "$platform"
-  tag="bento4-${BENTO4_VERSION}-${BENTO4_COMMIT:0:12}-build${BUILD_NUMBER}-linux-$(platform_arch "$platform")"
+  tag="bento4-${BENTO4_VERSION}-g${BENTO4_COMMIT:0:8}-build${BUILD_NUMBER}-linux-$(platform_arch "$platform")"
   [[ "$source_pair" == "true" ]] && tag="${tag}-source"
   printf '%s\n' "$tag"
 }

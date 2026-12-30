@@ -134,7 +134,7 @@ ffmpeg -hide_banner -y -f lavfi -i "testsrc=duration=8:size=320x240:rate=25" \
 mpd="$(find "${WORKDIR}/dash" -name '*.mpd' -print -quit)"
 [[ -n "$mpd" && -s "$mpd" ]] || die "mp4dash did not produce a non-empty MPD"
 
-docker run --rm -v "${OUTDIR}:/bento4:ro" -w /bento4 python:3.13.16-slim-trixie bash -lc '
+docker run --rm -v "${OUTDIR}:/bento4:ro" -w /bento4 python:3.13.16-slim-trixie@sha256:cf50a4f6ac4f026458b08d5222023d700ac806410dff5e9ca8728fa44f2b850f bash -lc '
   set +e
   out="$(bin/mp4info 2>&1)"; status=$?
   printf "%s\n" "$out"

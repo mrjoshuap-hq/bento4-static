@@ -14,13 +14,16 @@ jobs:
     name: Lint and validate pins
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: sudo apt-get update && sudo apt-get install -y shellcheck
       - name: Install actionlint
         run: |
           set -euo pipefail
-          curl -fsSL https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_amd64.tar.gz \
-            | tar -xz -C /tmp actionlint
+          curl -fsSL -o /tmp/actionlint_1.7.7_linux_amd64.tar.gz \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_amd64.tar.gz
+          echo "023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757  /tmp/actionlint_1.7.7_linux_amd64.tar.gz" \
+            | sha256sum -c
+          tar -xz -C /tmp -f /tmp/actionlint_1.7.7_linux_amd64.tar.gz actionlint
           sudo install -m 0755 /tmp/actionlint /usr/local/bin/actionlint
       - run: shellcheck -x scripts/*.sh
       - run: actionlint -color
@@ -88,7 +91,7 @@ jobs:
             platform: linux/arm64
             artifact: bento4-linux-arm64
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: sudo apt-get update && sudo apt-get install -y build-essential cmake python3 ffmpeg file binutils
       - name: Fetch, build, and verify
         run: |
@@ -97,7 +100,7 @@ jobs:
           bash scripts/fetch_sources.sh
           bash scripts/build_bento4.sh "${{ matrix.platform }}"
           bash scripts/verify_bento4.sh "${{ matrix.platform }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact }}
           path: out/
