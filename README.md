@@ -4,11 +4,11 @@ Reproducible Linux builds of [Bento4](https://github.com/axiomatic-systems/Bento
 
 ## What this repository builds
 
-This repository builds Bento4 `1.6.0.0` from commit `ebe3afb759a9036a2d5fc1c2458d19a74d0e6eb2`. The source tarball is fetched from GitHub codeload, checked against a pinned SHA-256, and compared with that commit's tracked tree before CMake builds the 26 compiled apps. The Python wrappers `mp4dash`, `mp4dashclone`, and `mp4hls` and the upstream `utils/*.py` scripts are copied unchanged into the output layout.
+This repository builds Bento4 `1.6.0.0` from commit `ebe3afb759a9036a2d5fc1c2458d19a74d0e6eb2`. The source tarball is fetched from GitHub codeload, checked against a pinned SHA-256, and compared with that commit's tracked tree before CMake builds the 26 compiled apps. The Python wrappers `mp4dash`, `mp4dashclone`, and `mp4hls` and the upstream `utils/*.py` scripts are copied unchanged into the output layout. Those wrappers need `bash` and `python3` at runtime.
 
 The current pin is [`pins/bento4.pin`](pins/bento4.pin). Floating names such as `master`, `HEAD`, and branch names are never used as source pins.
 
-Native Linux builds run on `linux/amd64` and `linux/arm64`. Pull-request checks compile and verify those builds, assemble the binary and corresponding-source payloads, and upload `out/` as workflow artifacts. Publishing is `workflow_dispatch` only; merging a pull request publishes nothing.
+Native Linux builds run on `linux/amd64` and `linux/arm64`. Pull-request checks compile and verify those builds, assemble the binary and corresponding-source payloads, package deterministic tarballs, and upload artifacts. A push to `main` that changes [`pins/bento4.pin`](pins/bento4.pin) starts a production build that waits on the `release` environment. `workflow_dispatch` remains available; `dev` defaults to `true`. Merging a pull request that does not change the pin publishes nothing. Production runs create a draft GitHub Release and never publish it.
 
 ## Tags
 

@@ -97,6 +97,9 @@ info = {
     "build_number": int(build_number),
     "platform": platform,
     "build_repo_commit": binary.get("build_repo_commit"),
+    "compiler_version": binary.get("compiler_version"),
+    "cmake_flags": binary.get("cmake_flags"),
+    "glibc_requirement": binary.get("glibc_requirement"),
     "dev": dev == "true",
     "reason": reason,
     "run_id": run_id or binary.get("run_id"),
@@ -107,7 +110,9 @@ info = {
 with open(out, "w", encoding="utf-8") as fh:
     json.dump(info, fh, indent=2, sort_keys=True)
     fh.write("\n")
-for key in ("bento4_commit", "build_number", "platform"):
+for key in ("bento4_commit", "build_number", "platform", "compiler_version", "cmake_flags", "glibc_requirement"):
+    if not binary.get(key) and binary.get(key) != 0:
+        raise SystemExit(f"binary BUILDINFO.json missing {key}")
     if info[key] != binary[key]:
         raise SystemExit(f"paired BUILDINFO.json disagree on {key}")
 PY

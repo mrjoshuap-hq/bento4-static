@@ -27,9 +27,8 @@ BUILD="${WORKDIR}/cmake"
 CMAKE_FLAGS=(-DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBRARY=OFF -DBUILD_APPS=ON
   -DCMAKE_EXE_LINKER_FLAGS="-static-libgcc -static-libstdc++")
 
-if [[ ! -f "${SOURCES}/${BENTO4_TARBALL}" || ! -d "$SRC" ]]; then
-  bash "${ROOT}/scripts/fetch_sources.sh" "$SOURCES"
-fi
+# Always re-fetch and recheck: never reuse an extracted tree without verification.
+bash "${ROOT}/scripts/fetch_sources.sh" "$SOURCES"
 [[ -d "$SRC" ]] || die "extracted Bento4 source missing: $SRC"
 
 rm -rf "$WORKDIR" "$OUTDIR"

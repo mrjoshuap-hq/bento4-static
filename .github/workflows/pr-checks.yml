@@ -39,6 +39,8 @@ jobs:
           bash scripts/check_pairs.sh --help >/dev/null
           bash scripts/stage_selfbuild_binary.sh --help >/dev/null
           bash scripts/make_source_bundle.sh --help >/dev/null
+          bash scripts/make_release_tarballs.sh --help >/dev/null
+          bash scripts/create_release_draft.sh --help >/dev/null
       - run: bash scripts/validate_selfbuild_pins.sh
       - name: Tag computation
         run: |
@@ -92,7 +94,9 @@ jobs:
             bento4-1.6.0.0-gebe3afb7-build1-linux-arm64 \
             bento4-1.6.0.0-gebe3afb7-build1-linux-arm64-source \
             > "$tmp/tags.txt"
-          bash scripts/check_pairs.sh --tags-file "$tmp/tags.txt" | grep -q 'missing bento4-1.6.0.0-gebe3afb7-build1-linux-amd64-source'
+          pair_report="$(bash scripts/check_pairs.sh --tags-file "$tmp/tags.txt" || true)"
+          grep -q 'missing bento4-1.6.0.0-gebe3afb7-build1-linux-amd64-source' <<<"$pair_report"
+          expect_fail bash scripts/check_pairs.sh --tags-file "$tmp/tags.txt"
           expect_fail bash scripts/check_pairs.sh --delete
       - name: Negative pin and fetch tests
         run: |
@@ -135,6 +139,180 @@ jobs:
           chmod 0755 "$tmp/fakebin/curl"
           export TAMPERED_ARCHIVE="$tmp/tampered.tar.gz"
           expect_fail env PATH="$tmp/fakebin:$PATH" bash scripts/fetch_sources.sh "$tmp/fetch-tamper"
+      - name: Offline tarball determinism tests
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          mkdir -p "$tmp/binary/bin" "$tmp/binary/utils" "$tmp/binary/licenses" \
+            "$tmp/source/licenses" "$tmp/source/repo" "$tmp/source/sources" "$tmp/out1" "$tmp/out2"
+          printf 'tool\n' > "$tmp/binary/bin/mp4info"
+          chmod 0755 "$tmp/binary/bin/mp4info"
+          printf 'util\n' > "$tmp/binary/utils/mp4-hls.py"
+          printf '{}\n' > "$tmp/binary/BUILDINFO.json"
+          printf 'license\n' > "$tmp/binary/LICENSE"
+          printf 'notice\n' > "$tmp/binary/NOTICE"
+          printf 'sum\n' > "$tmp/binary/SHA256SUMS"
+          printf '{}\n' > "$tmp/source/BUILDINFO.json"
+          printf 'license\n' > "$tmp/source/LICENSE"
+          printf 'notice\n' > "$tmp/source/NOTICE"
+          printf 'sum\n' > "$tmp/source/SHA256SUMS"
+          export SOURCE_DATE_EPOCH=1700000000
+          stem=bento4-1.6.0.0-gebe3afb7-build1-linux-amd64
+          bash scripts/make_release_tarballs.sh "$stem" "$tmp/binary" "$tmp/source" "$tmp/out1"
+          bash scripts/make_release_tarballs.sh "$stem" "$tmp/binary" "$tmp/source" "$tmp/out2"
+          sha256sum "$tmp/out1/${stem}.tar.gz" "$tmp/out2/${stem}.tar.gz" | awk '{print $1}' | uniq | grep -c . | grep -qx 1
+          sha256sum "$tmp/out1/${stem}-source.tar.gz" "$tmp/out2/${stem}-source.tar.gz" | awk '{print $1}' | uniq | grep -c . | grep -qx 1
+          python3 - "$tmp/out1/${stem}.tar.gz" "$tmp/binary" "$stem" <<'PY'
+          import os, sys, tarfile
+          archive, payload, stem = sys.argv[1:]
+          with tarfile.open(archive, "r:gz") as tar:
+              members = tar.getmembers()
+          tops = {m.name.split("/", 1)[0] for m in members}
+          if tops != {stem}:
+              raise SystemExit(f"expected one top-level dir {stem}, got {sorted(tops)}")
+          archived = sorted(m.name[len(stem)+1:] for m in members if m.isfile())
+          payload_files = []
+          for root, dirs, files in os.walk(payload):
+              for name in files:
+                  payload_files.append(os.path.relpath(os.path.join(root, name), payload).replace(os.sep, "/"))
+          if archived != sorted(payload_files):
+              raise SystemExit(f"file list mismatch: {archived} vs {sorted(payload_files)}")
+          PY
+      - name: Offline create_release_draft argument and guard tests
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          mkdir -p "$tmp/fakebin" "$tmp/tarballs" "$tmp/bare"
+          git init -q --bare "$tmp/bare"
+          expect_fail() { if "$@"; then echo "expected failure: $*" >&2; exit 1; fi; }
+          expect_fail bash scripts/create_release_draft.sh
+          expect_fail bash scripts/create_release_draft.sh --tarball-dir "$tmp/tarballs" --commit "$(git rev-parse HEAD)" --run-url https://example.test/run --clobber
+          expect_fail bash scripts/create_release_draft.sh --unknown
+          python3 - "$tmp/fakebin/gh" <<'PY'
+          from pathlib import Path
+          import sys
+          Path(sys.argv[1]).write_text(
+              "#!/usr/bin/env bash\n"
+              "printf '%s\\n' \"$*\" >> \"${GH_STUB_LOG:-/tmp/gh-stub.log}\"\n"
+              "cmd=\"${1-}\"; shift || true\n"
+              "sub=\"${1-}\"; shift || true\n"
+              "if [[ \"$cmd\" == release && \"$sub\" == view ]]; then\n"
+              "  if [[ \"${GH_STUB_VIEW:-missing}\" == published ]]; then\n"
+              "    printf '{\"isDraft\":false,\"assets\":[],\"tagName\":\"stub\"}\\n'\n"
+              "    exit 0\n"
+              "  fi\n"
+              "  if [[ \"${GH_STUB_VIEW:-missing}\" == draft ]]; then\n"
+              "    printf '%s\\n' \"${GH_STUB_DRAFT_JSON}\"\n"
+              "    exit 0\n"
+              "  fi\n"
+              "  exit 1\n"
+              "fi\n"
+              "if [[ \"$cmd\" == release && \"$sub\" == create ]]; then\n"
+              "  printf 'created\\n'\n"
+              "  exit 0\n"
+              "fi\n"
+              "if [[ \"$cmd\" == release && \"$sub\" == download ]]; then\n"
+              "  dir=\"\"\n"
+              "  pattern=\"\"\n"
+              "  while [[ $# -gt 0 ]]; do\n"
+              "    case \"$1\" in\n"
+              "      --dir) dir=\"$2\"; shift 2 ;;\n"
+              "      --pattern) pattern=\"$2\"; shift 2 ;;\n"
+              "      *) shift ;;\n"
+              "    esac\n"
+              "  done\n"
+              "  mkdir -p \"$dir\"\n"
+              "  printf '%s\\n' \"${GH_STUB_DOWNLOAD_BODY:-mismatch}\" > \"$dir/$pattern\"\n"
+              "  exit 0\n"
+              "fi\n"
+              "if [[ \"$cmd\" == release && \"$sub\" == upload ]]; then\n"
+              "  exit 0\n"
+              "fi\n"
+              "exit 1\n",
+              encoding="utf-8",
+          )
+          PY
+          chmod 0755 "$tmp/fakebin/gh"
+          cat > "$tmp/fakebin/curl" <<'EOF'
+          #!/usr/bin/env bash
+          dest=""; headers=""; url=""
+          while [[ $# -gt 0 ]]; do
+            case "$1" in
+              -o) dest="$2"; shift 2 ;;
+              -D) headers="$2"; shift 2 ;;
+              -w|-u|-H) shift 2 ;;
+              -sS|-fsS) shift ;;
+              *) url="$1"; shift ;;
+            esac
+          done
+          if [[ "$url" == *"/token?"* ]]; then
+            printf '{"token":"stub"}\n' > "${dest:-/dev/stdout}"
+            printf '200'
+            exit 0
+          fi
+          if [[ -n "$headers" ]]; then
+            printf 'HTTP/1.1 200 OK\r\nDocker-Content-Digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n\r\n' > "$headers"
+          fi
+          printf '{"stub":true}\n' > "${dest:-/dev/null}"
+          printf '200'
+          EOF
+          chmod 0755 "$tmp/fakebin/curl"
+          source scripts/lib.sh
+          load_bento4_pin
+          commit="$(git rev-parse HEAD)"
+          run_url="https://github.com/mrjoshuap-hq/bento4-static/actions/runs/1"
+          mkdir -p "$tmp/payload-bin/bin" "$tmp/payload-bin/utils" "$tmp/payload-bin/licenses" \
+            "$tmp/payload-src/licenses" "$tmp/payload-src/repo" "$tmp/payload-src/sources"
+          printf 'x\n' > "$tmp/payload-bin/bin/mp4info"
+          printf '{}\n' > "$tmp/payload-bin/BUILDINFO.json"
+          printf 'l\n' > "$tmp/payload-bin/LICENSE"
+          printf 'n\n' > "$tmp/payload-bin/NOTICE"
+          printf 's\n' > "$tmp/payload-bin/SHA256SUMS"
+          printf '{}\n' > "$tmp/payload-src/BUILDINFO.json"
+          printf 'l\n' > "$tmp/payload-src/LICENSE"
+          printf 'n\n' > "$tmp/payload-src/NOTICE"
+          printf 's\n' > "$tmp/payload-src/SHA256SUMS"
+          export SOURCE_DATE_EPOCH=1700000000
+          for platform in linux/amd64 linux/arm64; do
+            tag="$(bento4_platform_tag "$platform" false false)"
+            bash scripts/make_release_tarballs.sh "$tag" "$tmp/payload-bin" "$tmp/payload-src" "$tmp/tarballs"
+          done
+          printf 'extra\n' > "$tmp/tarballs/unexpected.tar.gz"
+          expect_fail env PATH="$tmp/fakebin:$PATH" bash scripts/create_release_draft.sh \
+            --tarball-dir "$tmp/tarballs" --commit "$commit" --run-url "$run_url" --dry-run --remote "$tmp/bare"
+          rm -f "$tmp/tarballs/unexpected.tar.gz"
+          env PATH="$tmp/fakebin:$PATH" bash scripts/create_release_draft.sh \
+            --tarball-dir "$tmp/tarballs" --commit "$commit" --run-url "$run_url" --dry-run --remote "$tmp/bare" \
+            > "$tmp/dry-run.out"
+          grep -q 'Dry-run: not creating git tag' "$tmp/dry-run.out"
+          grep -q 'GPL-2.0-or-later' "$tmp/tarballs/RELEASE_NOTES.md"
+          grep -q "$commit" "$tmp/tarballs/RELEASE_NOTES.md"
+          mv "$tmp/tarballs/$(bento4_platform_tag linux/amd64 false false).tar.gz" "$tmp/missing.tar.gz"
+          expect_fail env PATH="$tmp/fakebin:$PATH" bash scripts/create_release_draft.sh \
+            --tarball-dir "$tmp/tarballs" --commit "$commit" --run-url "$run_url" --dry-run --remote "$tmp/bare"
+          mv "$tmp/missing.tar.gz" "$tmp/tarballs/$(bento4_platform_tag linux/amd64 false false).tar.gz"
+          export GH_TOKEN=stub GH_STUB_LOG="$tmp/gh.log"
+          : > "$tmp/gh.log"
+          expect_fail env PATH="$tmp/fakebin:$PATH" GH_STUB_VIEW=published \
+            bash scripts/create_release_draft.sh \
+            --tarball-dir "$tmp/tarballs" --commit "$commit" --run-url "$run_url" --remote "$tmp/bare"
+          git tag -d "$(bash -c 'source scripts/lib.sh; load_bento4_pin; bento4_release_tag')" >/dev/null 2>&1 || true
+          amd64="$(bento4_platform_tag linux/amd64 false false)"
+          GH_STUB_DRAFT_JSON="$(python3 - "$amd64" <<'PY'
+          import json, sys
+          tag = sys.argv[1]
+          print(json.dumps({"isDraft": True, "tagName": "stub", "assets": [{"name": tag + ".tar.gz"}]}))
+          PY
+          )"
+          expect_fail env PATH="$tmp/fakebin:$PATH" GH_STUB_VIEW=draft GH_STUB_DRAFT_JSON="$GH_STUB_DRAFT_JSON" \
+            GH_STUB_DOWNLOAD_BODY=different \
+            bash scripts/create_release_draft.sh \
+            --tarball-dir "$tmp/tarballs" --commit "$commit" --run-url "$run_url" --remote "$tmp/bare"
+          git tag -d "$(bash -c 'source scripts/lib.sh; load_bento4_pin; bento4_release_tag')" >/dev/null 2>&1 || true
+          if grep -Eq -- '--clobber|release delete| --publish' "$tmp/gh.log"; then
+            echo "gh stub log shows a forbidden mutation" >&2
+            exit 1
+          fi
 
   build-linux:
     name: Build and verify ${{ matrix.platform }}
@@ -161,6 +339,7 @@ jobs:
           bash scripts/verify_bento4.sh "${{ matrix.platform }}"
           bash scripts/stage_selfbuild_binary.sh "${{ matrix.platform }}" "true" "pr-checks payload assembly" "local"
           bash scripts/make_source_bundle.sh "${{ matrix.platform }}" "true" "pr-checks payload assembly" "local"
+          python3 -c 'import json,sys; b=json.load(open(sys.argv[1])); s=json.load(open(sys.argv[2])); keys=("compiler_version","cmake_flags","glibc_requirement"); missing=[k for k in keys if s.get(k)!=b.get(k) or not b.get(k)]; raise SystemExit("source BUILDINFO mismatch: "+",".join(missing) if missing else 0)' "dist/$(echo '${{ matrix.platform }}' | tr / -)/binary/BUILDINFO.json" "dist/$(echo '${{ matrix.platform }}' | tr / -)/source/BUILDINFO.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact }}
