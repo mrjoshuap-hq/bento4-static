@@ -184,6 +184,7 @@ jobs:
           tmp="$(mktemp -d)"
           mkdir -p "$tmp/fakebin" "$tmp/tarballs" "$tmp/bare"
           git init -q --bare "$tmp/bare"
+          git -C "$tmp/bare" config receive.shallowUpdate true
           expect_fail() { if "$@"; then echo "expected failure: $*" >&2; exit 1; fi; }
           expect_fail bash scripts/create_release_draft.sh
           expect_fail bash scripts/create_release_draft.sh --tarball-dir "$tmp/tarballs" --commit "$(git rev-parse HEAD)" --run-url https://example.test/run --clobber
