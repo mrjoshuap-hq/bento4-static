@@ -205,6 +205,8 @@ jobs:
               "    printf '%s\\n' \"${GH_STUB_DRAFT_JSON}\"\n"
               "    exit 0\n"
               "  fi\n"
+              "  [[ \"${GH_STUB_VIEW:-missing}\" == http500 ]] && printf 'HTTP 500: Internal Server Error\\n' >&2 && exit 1\n"
+              "  printf 'release not found\\n' >&2\n"
               "  exit 1\n"
               "fi\n"
               "if [[ \"$cmd\" == release && \"$sub\" == create ]]; then\n"
@@ -308,6 +310,10 @@ jobs:
             GH_STUB_DOWNLOAD_BODY=different \
             bash scripts/create_release_draft.sh \
             --tarball-dir "$tmp/tarballs" --commit "$commit" --run-url "$run_url" --remote "$tmp/bare"
+          git tag -d "$(bash -c 'source scripts/lib.sh; load_bento4_pin; bento4_release_tag')" >/dev/null 2>&1 || true
+          env PATH="$tmp/fakebin:$PATH" GH_STUB_VIEW=missing bash scripts/create_release_draft.sh --tarball-dir "$tmp/tarballs" --commit "$commit" --run-url "$run_url" --remote "$tmp/bare" > "$tmp/create.out"
+          grep -q 'created draft release' "$tmp/create.out"
+          expect_fail env PATH="$tmp/fakebin:$PATH" GH_STUB_VIEW=http500 bash scripts/create_release_draft.sh --tarball-dir "$tmp/tarballs" --commit "$commit" --run-url "$run_url" --remote "$tmp/bare"
           git tag -d "$(bash -c 'source scripts/lib.sh; load_bento4_pin; bento4_release_tag')" >/dev/null 2>&1 || true
           if grep -Eq -- '--clobber|release delete| --publish' "$tmp/gh.log"; then
             echo "gh stub log shows a forbidden mutation" >&2

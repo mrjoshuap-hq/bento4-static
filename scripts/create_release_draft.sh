@@ -205,11 +205,14 @@ done
 ASSET_PATHS+=("${STAGE_DIR}/SHA256SUMS")
 
 release_json=""
-if release_json="$(gh release view "$RELEASE_TAG" --json isDraft,assets,tagName 2>/dev/null)"; then
+view_err="${STAGE_DIR}/release-view.err"
+if release_json="$(gh release view "$RELEASE_TAG" --json isDraft,assets,tagName 2>"$view_err")"; then
   is_draft="$(jq -r '.isDraft' <<<"$release_json")"
   [[ "$is_draft" == "true" ]] || die "published release ${RELEASE_TAG} already exists and will not be modified"
   printf 'draft release %s already exists; uploading missing assets only\n' "$RELEASE_TAG"
 else
+  grep -qi 'release not found' "$view_err" \
+    || die "gh release view failed: $(tr '\n' ' ' < "$view_err")"
   gh release create "$RELEASE_TAG" --draft --verify-tag --title "$RELEASE_TAG" \
     --notes-file "$NOTES_FILE" "${ASSET_PATHS[@]}"
   printf 'created draft release %s\n' "$RELEASE_TAG"
