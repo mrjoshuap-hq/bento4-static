@@ -1,0 +1,7 @@
+/out/
+/work/
+*.tar.gz
+*.tar.xz
+*.tar.bz2
+.cache/
+__pycache__/

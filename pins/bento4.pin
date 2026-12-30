@@ -1,0 +1,8 @@
+BENTO4_VERSION=1.6.0.0
+BENTO4_COMMIT=ebe3afb759a9036a2d5fc1c2458d19a74d0e6eb2
+BENTO4_TARBALL=Bento4-ebe3afb759a9036a2d5fc1c2458d19a74d0e6eb2.tar.gz
+BENTO4_URL=https://codeload.github.com/axiomatic-systems/Bento4/tar.gz/ebe3afb759a9036a2d5fc1c2458d19a74d0e6eb2
+BENTO4_SHA256=b0003aa0015d8962ea3f41b6b10c3a5db2741b21ccfa5954ecb469147db74a23
+BUILD_NUMBER=1
+IMAGE_NAME=ghcr.io/mrjoshuap-hq/bento4-static
+IMAGE_NAME_DEV=ghcr.io/mrjoshuap-hq/bento4-static-dev

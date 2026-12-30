@@ -1,0 +1,104 @@
+name: PR checks
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-validate:
+    name: Lint and validate pins
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y shellcheck
+      - name: Install actionlint
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_amd64.tar.gz \
+            | tar -xz -C /tmp actionlint
+          sudo install -m 0755 /tmp/actionlint /usr/local/bin/actionlint
+      - run: shellcheck -x scripts/*.sh
+      - run: actionlint -color
+      - name: Syntax-check scripts
+        run: |
+          set -euo pipefail
+          for script in scripts/*.sh; do bash -n "$script"; done
+          bash scripts/fetch_sources.sh --help >/dev/null
+          bash scripts/build_bento4.sh --help >/dev/null
+          bash scripts/verify_bento4.sh --help >/dev/null
+      - run: bash scripts/validate_selfbuild_pins.sh
+      - name: Negative pin and fetch tests
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          cp -a . "$tmp/repo"
+          cd "$tmp/repo"
+          expect_fail() { if "$@"; then echo "expected failure: $*" >&2; exit 1; fi; }
+          cp pins/bento4.pin pins/bento4.pin.orig
+          sed -i 's/^BENTO4_COMMIT=.*/BENTO4_COMMIT=ebe3afb759a9/' pins/bento4.pin
+          expect_fail bash scripts/validate_selfbuild_pins.sh
+          cp pins/bento4.pin.orig pins/bento4.pin
+          sed -i 's/^BENTO4_SHA256=.*/BENTO4_SHA256=not-a-valid-sha256/' pins/bento4.pin
+          expect_fail bash scripts/validate_selfbuild_pins.sh
+          cp pins/bento4.pin.orig pins/bento4.pin
+          sed -i 's/^BENTO4_COMMIT=.*/BENTO4_COMMIT=master/' pins/bento4.pin
+          expect_fail bash scripts/validate_selfbuild_pins.sh
+          cp pins/bento4.pin.orig pins/bento4.pin
+          mkdir -p "$tmp/fakebin"
+          curl -fL --retry 5 --retry-all-errors -o "$tmp/good.tar.gz" \
+            https://codeload.github.com/axiomatic-systems/Bento4/tar.gz/ebe3afb759a9036a2d5fc1c2458d19a74d0e6eb2
+          cp "$tmp/good.tar.gz" "$tmp/tampered.tar.gz"
+          printf 'tamper' >> "$tmp/tampered.tar.gz"
+          python3 - "$tmp/fakebin/curl" <<'PY'
+          from pathlib import Path
+          import sys
+          Path(sys.argv[1]).write_text(
+              "#!/usr/bin/env bash\n"
+              "dest=\"\"\n"
+              "while [[ $# -gt 0 ]]; do\n"
+              "  case \"$1\" in\n"
+              "    -o) dest=\"$2\"; shift 2 ;;\n"
+              "    *) shift ;;\n"
+              "  esac\n"
+              "done\n"
+              "cp \"$TAMPERED_ARCHIVE\" \"$dest\"\n",
+              encoding="utf-8",
+          )
+          PY
+          chmod 0755 "$tmp/fakebin/curl"
+          export TAMPERED_ARCHIVE="$tmp/tampered.tar.gz"
+          expect_fail env PATH="$tmp/fakebin:$PATH" bash scripts/fetch_sources.sh "$tmp/fetch-tamper"
+
+  build-linux:
+    name: Build and verify ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            platform: linux/amd64
+            artifact: bento4-linux-amd64
+          - runner: ubuntu-24.04-arm
+            platform: linux/arm64
+            artifact: bento4-linux-arm64
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y build-essential cmake python3 ffmpeg file binutils
+      - name: Fetch, build, and verify
+        run: |
+          set -euo pipefail
+          bash scripts/validate_selfbuild_pins.sh
+          bash scripts/fetch_sources.sh
+          bash scripts/build_bento4.sh "${{ matrix.platform }}"
+          bash scripts/verify_bento4.sh "${{ matrix.platform }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: out/
+          if-no-files-found: error

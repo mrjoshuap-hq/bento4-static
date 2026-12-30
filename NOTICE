@@ -1,0 +1,49 @@
+bento4-static NOTICE
+====================
+
+This notice covers the Bento4 GPL binaries that this repository builds
+from a pinned upstream commit.
+
+Bento4 is available under a GPL option and a commercial license from
+Axiomatic Systems LLC. The binaries built here are distributed under
+the Bento4 GPL option, not the commercial license.
+
+Bento4 is free software: you can redistribute it and/or modify it
+under the terms of the GNU General Public License as published by the
+Free Software Foundation, either version 2 of the License, or (at your
+option) any later version (SPDX: GPL-2.0-or-later).
+
+This repository's scripts and configuration are GPL-2.0-or-later. See LICENSE.
+
+Pin
+---
+
+- Bento4 version: 1.6.0.0
+- Bento4 commit: ebe3afb759a9036a2d5fc1c2458d19a74d0e6eb2
+- Source tarball: https://codeload.github.com/axiomatic-systems/Bento4/tar.gz/ebe3afb759a9036a2d5fc1c2458d19a74d0e6eb2
+- SHA-256: b0003aa0015d8962ea3f41b6b10c3a5db2741b21ccfa5954ecb469147db74a23
+- BUILD_NUMBER: 1
+
+The compiled tools statically link the GCC runtime. The GCC Runtime
+Library Exception notice is preserved in the build output under
+licenses/, together with Documents/LICENSE.txt and the Brian Gladman
+AES notice. Host glibc remains dynamically linked.
+
+Corresponding source
+--------------------
+
+Publishing is not enabled in this slice. Once publishing lands, the
+complete corresponding source for each Linux binary tag `<tag>` will
+be offered as the paired `<tag>-source` image on GHCR and as a paired
+`-source` release tarball.
+
+Planned tags for the current pin (not published yet):
+
+- bento4-1.6.0.0-ebe3afb759a9-build1-linux-amd64
+- bento4-1.6.0.0-ebe3afb759a9-build1-linux-amd64-source
+- bento4-1.6.0.0-ebe3afb759a9-build1-linux-arm64
+- bento4-1.6.0.0-ebe3afb759a9-build1-linux-arm64-source
+
+Until those artifacts are published, the corresponding source is the
+pinned Bento4 commit identified above, together with this repository's
+build scripts.
