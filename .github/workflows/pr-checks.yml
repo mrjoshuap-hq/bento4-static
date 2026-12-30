@@ -43,9 +43,12 @@ jobs:
       - name: Tag computation
         run: |
           set -euo pipefail
-          bash scripts/compute_selfbuild_tags.sh linux/amd64 false | grep -qx 'BINARY_TAG=bento4-1.6.0.0-gebe3afb7-build1-linux-amd64'
-          bash scripts/compute_selfbuild_tags.sh linux/amd64 true 99 | grep -qx 'BINARY_TAG=bento4-1.6.0.0-gebe3afb7-dev.99-linux-amd64'
-          bash scripts/compute_selfbuild_tags.sh linux/arm64 false | grep -qx 'SOURCE_TAG=bento4-1.6.0.0-gebe3afb7-build1-linux-arm64-source'
+          amd64_prod="$(bash scripts/compute_selfbuild_tags.sh linux/amd64 false)"
+          amd64_dev="$(bash scripts/compute_selfbuild_tags.sh linux/amd64 true 99)"
+          arm64_prod="$(bash scripts/compute_selfbuild_tags.sh linux/arm64 false)"
+          grep -qx 'BINARY_TAG=bento4-1.6.0.0-gebe3afb7-build1-linux-amd64' <<<"$amd64_prod"
+          grep -qx 'BINARY_TAG=bento4-1.6.0.0-gebe3afb7-dev.99-linux-amd64' <<<"$amd64_dev"
+          grep -qx 'SOURCE_TAG=bento4-1.6.0.0-gebe3afb7-build1-linux-arm64-source' <<<"$arm64_prod"
       - name: Offline GHCR tag-guard and pair-report tests
         run: |
           set -euo pipefail
