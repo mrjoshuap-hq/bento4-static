@@ -8,18 +8,30 @@ This repository builds Bento4 `1.6.0.0` from commit `ebe3afb759a9036a2d5fc1c2458
 
 The current pin is [`pins/bento4.pin`](pins/bento4.pin). Floating names such as `master`, `HEAD`, and branch names are never used as source pins.
 
-Native Linux builds run on `linux/amd64` and `linux/arm64`. Pull-request checks compile and verify those builds and upload `out/` as workflow artifacts only. Nothing is published yet: there is no GHCR push, no GitHub Release, and no release tarball in this slice.
+Native Linux builds run on `linux/amd64` and `linux/arm64`. Pull-request checks compile and verify those builds, assemble the binary and corresponding-source payloads, and upload `out/` as workflow artifacts. Publishing is `workflow_dispatch` only; merging a pull request publishes nothing.
 
-## Planned tags
+## Tags
 
-Once publishing lands, each Linux architecture will use this scheme, with a paired corresponding-source tag:
+Each Linux architecture uses this scheme, with a paired corresponding-source tag:
 
-| Platform | Planned binary tag | Planned corresponding-source tag |
+| Platform | Production binary tag | Production corresponding-source tag |
 | --- | --- | --- |
 | `linux/amd64` | `bento4-<version>-g<commit8>-build<N>-linux-amd64` | `bento4-<version>-g<commit8>-build<N>-linux-amd64-source` |
 | `linux/arm64` | `bento4-<version>-g<commit8>-build<N>-linux-arm64` | `bento4-<version>-g<commit8>-build<N>-linux-arm64-source` |
 
-For the current pin that is `bento4-1.6.0.0-gebe3afb7-build1-linux-<arch>` and the matching `-source` tag. `<N>` is `BUILD_NUMBER` from the pin file. These tags are not published yet.
+For the current pin that is `bento4-1.6.0.0-gebe3afb7-build1-linux-<arch>` and the matching `-source` tag. `<N>` is `BUILD_NUMBER` from the pin file. Dev tags use `bento4-<version>-g<commit8>-dev.<run_id>-linux-<arch>` on `ghcr.io/mrjoshuap-hq/bento4-static-dev`. There is no `latest` tag.
+
+Production images are published to `ghcr.io/mrjoshuap-hq/bento4-static`. Rebuild and retention rules are in [`docs/rebuild-policy.md`](docs/rebuild-policy.md) and [`docs/retention.md`](docs/retention.md).
+
+## Pin by digest
+
+Consumers should pin by digest, not by tag:
+
+```bash
+docker pull ghcr.io/mrjoshuap-hq/bento4-static@sha256:<digest>
+```
+
+Record the digest of both the binary image and its `-source` pair.
 
 ## Local build
 
@@ -34,7 +46,7 @@ Use `linux/arm64` on a native aarch64 host. Cross-compiling and QEMU are not sup
 
 ## License
 
-Bento4 is dual-licensed. The binaries built here are distributed under Bento4's GPL option (`GPL-2.0-or-later`), not the commercial license. See [`NOTICE`](NOTICE) for the pin, the source SHA-256, and where corresponding source will be published.
+Bento4 is dual-licensed. The binaries built here are distributed under Bento4's GPL option (`GPL-2.0-or-later`), not the commercial license. See [`NOTICE`](NOTICE) for the pin, the source SHA-256, and where corresponding source is published.
 
 The build scripts in this repository are GPL-2.0-or-later; see [LICENSE](LICENSE). Every binary build ships with its license texts, including the upstream Bento4 license, third-party notices, and the GCC Runtime Library Exception.
 

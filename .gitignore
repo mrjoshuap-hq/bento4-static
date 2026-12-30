@@ -1,5 +1,6 @@
 /out/
 /work/
+/dist/
 *.tar.gz
 *.tar.xz
 *.tar.bz2

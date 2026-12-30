@@ -61,6 +61,7 @@ for util in "${utils[@]}"; do
   cp "$util" "${OUTDIR}/utils/$(basename "$util")"
 done
 chmod 0755 "${OUTDIR}/utils/mp4-hls.py"
+strip_python_bytecode "$OUTDIR"
 
 install -m 0644 "${SRC}/Documents/LICENSE.txt" "${OUTDIR}/licenses/LICENSE.txt"
 python3 - "${SRC}/Source/C++/Crypto/Ap4AesBlockCipher.cpp" \
