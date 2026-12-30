@@ -105,12 +105,98 @@ require_native_linux() {
     || die "$platform builds must run on a native $(platform_uname_m "$platform") host"
 }
 
+bento4_identity() {
+  printf 'bento4-%s-g%s\n' "$BENTO4_VERSION" "${BENTO4_COMMIT:0:8}"
+}
+
+bento4_image_name() {
+  local dev="${1:-false}"
+  if [[ "$dev" == "true" ]]; then
+    printf '%s\n' "$IMAGE_NAME_DEV"
+  else
+    printf '%s\n' "$IMAGE_NAME"
+  fi
+}
+
 bento4_platform_tag() {
-  local platform="$1" source_pair="${2:-false}" tag
+  local platform="$1" source_pair="${2:-false}" dev="${3:-false}" run_id="${4:-}" tag
   validate_linux_platform "$platform"
-  tag="bento4-${BENTO4_VERSION}-g${BENTO4_COMMIT:0:8}-build${BUILD_NUMBER}-linux-$(platform_arch "$platform")"
+  if [[ "$dev" == "true" ]]; then
+    [[ -n "$run_id" ]] || die "dev tags require a run id"
+    tag="$(bento4_identity)-dev.${run_id}-linux-$(platform_arch "$platform")"
+  else
+    tag="$(bento4_identity)-build${BUILD_NUMBER}-linux-$(platform_arch "$platform")"
+  fi
   [[ "$source_pair" == "true" ]] && tag="${tag}-source"
   printf '%s\n' "$tag"
+}
+
+strip_python_bytecode() {
+  local dir="$1"
+  [[ -d "$dir" ]] || return 0
+  find "$dir" \( -type d -name '__pycache__' -o -name '*.pyc' -o -name '*.pyo' \) -exec rm -rf {} +
+}
+
+write_sha256sums() {
+  local dir="$1"
+  (
+    cd "$dir" || die "cannot enter payload directory: $dir"
+    mapfile -t files < <(find . -type f ! -name SHA256SUMS ! -name '*.pyc' ! -path '*/__pycache__/*' -printf '%P\n' | LC_ALL=C sort)
+    [[ "${#files[@]}" -gt 0 ]] || die "no payload files to checksum in $dir"
+    sha256sum "${files[@]}" > SHA256SUMS
+  )
+}
+
+ghcr_registry_token() {
+  local image="${1:-${IMAGE_NAME}}"
+  local repo="${image#ghcr.io/}"
+  local user token_json token status
+  user="${GHCR_USERNAME:-${GITHUB_ACTOR:-x-access-token}}"
+  token="${GHCR_TOKEN:-${GITHUB_TOKEN:-${GH_TOKEN:-}}}"
+  need_cmd curl
+  need_cmd jq
+  if [[ -n "$token" ]]; then
+    status="$(curl -sS -o /tmp/bento4-static-ghcr-token.json -w '%{http_code}' -u "${user}:${token}" \
+      "https://ghcr.io/token?service=ghcr.io&scope=repository:${repo}:pull")"
+  else
+    status="$(curl -sS -o /tmp/bento4-static-ghcr-token.json -w '%{http_code}' \
+      "https://ghcr.io/token?service=ghcr.io&scope=repository:${repo}:pull")"
+  fi
+  token_json="$(cat /tmp/bento4-static-ghcr-token.json 2>/dev/null || true)"
+  token="$(jq -r '.token // empty' <<<"$token_json" 2>/dev/null || true)"
+  if [[ "$status" != "200" || -z "$token" ]]; then
+    die "unable to obtain a GHCR pull token for ${repo} (HTTP ${status})"
+  fi
+  printf '%s\n' "$token"
+}
+
+ghcr_manifest_status() {
+  local image="$1" tag="$2" repo="${1#ghcr.io/}" token status
+  token="$(ghcr_registry_token "$image")"
+  status="$(curl -sS -o /tmp/bento4-static-ghcr-manifest.json -w '%{http_code}' \
+    -H "Authorization: Bearer ${token}" \
+    -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.docker.distribution.manifest.list.v2+json" \
+    "https://ghcr.io/v2/${repo}/manifests/${tag}")"
+  printf '%s\n' "$status"
+}
+
+ghcr_list_tags() {
+  local image="$1" repo="${1#ghcr.io/}" token status body
+  token="$(ghcr_registry_token "$image")"
+  body="$(mktemp)"
+  status="$(curl -sS -o "$body" -w '%{http_code}' \
+    -H "Authorization: Bearer ${token}" \
+    "https://ghcr.io/v2/${repo}/tags/list")"
+  case "$status" in
+    200) jq -r '.tags[]?' "$body" ;;
+    404) ;;
+    *)
+      cat "$body" >&2 || true
+      rm -f "$body"
+      die "GHCR tags/list failed with HTTP $status for $repo"
+      ;;
+  esac
+  rm -f "$body"
 }
 
 bento4_compiled_tools() {

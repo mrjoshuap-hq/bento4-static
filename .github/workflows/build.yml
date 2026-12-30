@@ -1,0 +1,238 @@
+name: Build Bento4
+
+on:
+  workflow_dispatch:
+    inputs:
+      dev:
+        description: Publish to the -dev GHCR package with run-id tags.
+        required: false
+        default: true
+        type: boolean
+      reason:
+        description: Required rebuild reason, written to BUILDINFO.json.
+        required: true
+        type: string
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Prepare build
+    runs-on: ubuntu-24.04
+    outputs:
+      dev: ${{ steps.meta.outputs.dev }}
+      reason: ${{ steps.meta.outputs.reason }}
+      run_id: ${{ steps.meta.outputs.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Resolve pins and dispatch inputs
+        id: meta
+        env:
+          INPUT_DEV: ${{ inputs.dev }}
+          INPUT_REASON: ${{ inputs.reason }}
+          GIT_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          # shellcheck source=scripts/lib.sh
+          source scripts/lib.sh
+          load_bento4_pin
+          DEV="false"
+          [[ "${INPUT_DEV}" == "true" ]] && DEV="true"
+          REASON="${INPUT_REASON}"
+          [[ -n "$REASON" ]] || { echo "reason is required" >&2; exit 1; }
+          [[ "$REASON" != *$'\n'* ]] || { echo "reason must be a single line" >&2; exit 1; }
+          if [[ "$DEV" != "true" && "$GIT_REF" != "refs/heads/main" ]]; then
+            echo "production publishing is allowed only from refs/heads/main" >&2
+            exit 1
+          fi
+          {
+            echo "dev=${DEV}"
+            echo "reason=${REASON}"
+            echo "run_id=${GITHUB_RUN_ID}"
+          } >> "$GITHUB_OUTPUT"
+
+  build-release:
+    name: Build ${{ matrix.platform }}
+    needs: prepare
+    if: needs.prepare.outputs.dev != 'true'
+    environment: release
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sudo apt-get update && sudo apt-get install -y build-essential cmake python3 ffmpeg file binutils jq curl
+      - name: Compute immutable tags
+        id: tags
+        run: bash scripts/compute_selfbuild_tags.sh "${{ matrix.platform }}" "false" >> "$GITHUB_OUTPUT"
+      - name: Check immutable tags are absent
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          bash scripts/check_tag_absent.sh "${{ steps.tags.outputs.BINARY_TAG }}" "${{ steps.tags.outputs.IMAGE_NAME }}"
+          bash scripts/check_tag_absent.sh "${{ steps.tags.outputs.SOURCE_TAG }}" "${{ steps.tags.outputs.IMAGE_NAME }}"
+      - name: Fetch, build, verify, and stage payloads
+        env:
+          REASON: ${{ needs.prepare.outputs.reason }}
+          RUN_ID: ${{ needs.prepare.outputs.run_id }}
+        run: |
+          set -euo pipefail
+          bash scripts/validate_selfbuild_pins.sh
+          bash scripts/fetch_sources.sh
+          bash scripts/build_bento4.sh "${{ matrix.platform }}"
+          bash scripts/verify_bento4.sh "${{ matrix.platform }}"
+          bash scripts/stage_selfbuild_binary.sh "${{ matrix.platform }}" "false" "$REASON" "$RUN_ID"
+          bash scripts/make_source_bundle.sh "${{ matrix.platform }}" "false" "$REASON" "$RUN_ID"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Recheck immutable tags are absent
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          bash scripts/check_tag_absent.sh "${{ steps.tags.outputs.BINARY_TAG }}" "${{ steps.tags.outputs.IMAGE_NAME }}"
+          bash scripts/check_tag_absent.sh "${{ steps.tags.outputs.SOURCE_TAG }}" "${{ steps.tags.outputs.IMAGE_NAME }}"
+      - name: Build and push binary image
+        id: push_binary
+        run: |
+          set -euo pipefail
+          docker buildx build --platform "${{ matrix.platform }}" --file Dockerfile.binary \
+            --build-arg "IMAGE_VERSION=${{ steps.tags.outputs.BINARY_TAG }}" \
+            --build-arg "IMAGE_REVISION=${GITHUB_SHA}" \
+            --build-arg "IMAGE_CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --annotation "index:org.opencontainers.image.source=https://github.com/mrjoshuap-hq/bento4-static" \
+            --annotation "index:org.opencontainers.image.licenses=GPL-2.0-or-later" \
+            --tag "${{ steps.tags.outputs.IMAGE_NAME }}:${{ steps.tags.outputs.BINARY_TAG }}" \
+            --push "dist/$(echo '${{ matrix.platform }}' | tr / -)/binary"
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+      - name: Build and push source image
+        id: push_source
+        run: |
+          set -euo pipefail
+          docker buildx build --platform "${{ matrix.platform }}" --file Dockerfile.source \
+            --build-arg "IMAGE_VERSION=${{ steps.tags.outputs.SOURCE_TAG }}" \
+            --build-arg "IMAGE_REVISION=${GITHUB_SHA}" \
+            --build-arg "IMAGE_CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --annotation "index:org.opencontainers.image.source=https://github.com/mrjoshuap-hq/bento4-static" \
+            --annotation "index:org.opencontainers.image.licenses=GPL-2.0-or-later" \
+            --tag "${{ steps.tags.outputs.IMAGE_NAME }}:${{ steps.tags.outputs.SOURCE_TAG }}" \
+            --push "dist/$(echo '${{ matrix.platform }}' | tr / -)/source"
+      - name: Report unpaired binary if source push failed
+        if: failure() && steps.push_binary.outputs.pushed == 'true' && steps.push_source.outcome != 'success'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo "Source image push failed for ${{ steps.tags.outputs.IMAGE_NAME }}:${{ steps.tags.outputs.SOURCE_TAG }}" >&2
+          echo "Unpaired binary tag (nothing deleted): ${{ steps.tags.outputs.IMAGE_NAME }}:${{ steps.tags.outputs.BINARY_TAG }}" >&2
+          bash scripts/check_pairs.sh "${{ steps.tags.outputs.IMAGE_NAME }}" || true
+          exit 1
+
+  build-dev:
+    name: Dev build ${{ matrix.platform }}
+    needs: prepare
+    if: needs.prepare.outputs.dev == 'true'
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sudo apt-get update && sudo apt-get install -y build-essential cmake python3 ffmpeg file binutils jq curl
+      - name: Compute immutable tags
+        id: tags
+        run: bash scripts/compute_selfbuild_tags.sh "${{ matrix.platform }}" "true" "${{ needs.prepare.outputs.run_id }}" >> "$GITHUB_OUTPUT"
+      - name: Check immutable tags are absent
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          bash scripts/check_tag_absent.sh "${{ steps.tags.outputs.BINARY_TAG }}" "${{ steps.tags.outputs.IMAGE_NAME }}"
+          bash scripts/check_tag_absent.sh "${{ steps.tags.outputs.SOURCE_TAG }}" "${{ steps.tags.outputs.IMAGE_NAME }}"
+      - name: Fetch, build, verify, and stage payloads
+        env:
+          REASON: ${{ needs.prepare.outputs.reason }}
+          RUN_ID: ${{ needs.prepare.outputs.run_id }}
+        run: |
+          set -euo pipefail
+          bash scripts/validate_selfbuild_pins.sh
+          bash scripts/fetch_sources.sh
+          bash scripts/build_bento4.sh "${{ matrix.platform }}"
+          bash scripts/verify_bento4.sh "${{ matrix.platform }}"
+          bash scripts/stage_selfbuild_binary.sh "${{ matrix.platform }}" "true" "$REASON" "$RUN_ID"
+          bash scripts/make_source_bundle.sh "${{ matrix.platform }}" "true" "$REASON" "$RUN_ID"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Recheck immutable tags are absent
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          bash scripts/check_tag_absent.sh "${{ steps.tags.outputs.BINARY_TAG }}" "${{ steps.tags.outputs.IMAGE_NAME }}"
+          bash scripts/check_tag_absent.sh "${{ steps.tags.outputs.SOURCE_TAG }}" "${{ steps.tags.outputs.IMAGE_NAME }}"
+      - name: Build and push binary image
+        id: push_binary
+        run: |
+          set -euo pipefail
+          docker buildx build --platform "${{ matrix.platform }}" --file Dockerfile.binary \
+            --build-arg "IMAGE_VERSION=${{ steps.tags.outputs.BINARY_TAG }}" \
+            --build-arg "IMAGE_REVISION=${GITHUB_SHA}" \
+            --build-arg "IMAGE_CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --annotation "index:org.opencontainers.image.source=https://github.com/mrjoshuap-hq/bento4-static" \
+            --annotation "index:org.opencontainers.image.licenses=GPL-2.0-or-later" \
+            --tag "${{ steps.tags.outputs.IMAGE_NAME }}:${{ steps.tags.outputs.BINARY_TAG }}" \
+            --push "dist/$(echo '${{ matrix.platform }}' | tr / -)/binary"
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+      - name: Build and push source image
+        id: push_source
+        run: |
+          set -euo pipefail
+          docker buildx build --platform "${{ matrix.platform }}" --file Dockerfile.source \
+            --build-arg "IMAGE_VERSION=${{ steps.tags.outputs.SOURCE_TAG }}" \
+            --build-arg "IMAGE_REVISION=${GITHUB_SHA}" \
+            --build-arg "IMAGE_CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --annotation "index:org.opencontainers.image.source=https://github.com/mrjoshuap-hq/bento4-static" \
+            --annotation "index:org.opencontainers.image.licenses=GPL-2.0-or-later" \
+            --tag "${{ steps.tags.outputs.IMAGE_NAME }}:${{ steps.tags.outputs.SOURCE_TAG }}" \
+            --push "dist/$(echo '${{ matrix.platform }}' | tr / -)/source"
+      - name: Report unpaired binary if source push failed
+        if: failure() && steps.push_binary.outputs.pushed == 'true' && steps.push_source.outcome != 'success'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo "Source image push failed for ${{ steps.tags.outputs.IMAGE_NAME }}:${{ steps.tags.outputs.SOURCE_TAG }}" >&2
+          echo "Unpaired binary tag (nothing deleted): ${{ steps.tags.outputs.IMAGE_NAME }}:${{ steps.tags.outputs.BINARY_TAG }}" >&2
+          bash scripts/check_pairs.sh "${{ steps.tags.outputs.IMAGE_NAME }}" || true
+          exit 1

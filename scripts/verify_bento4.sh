@@ -19,18 +19,17 @@ require_native_linux "$PLATFORM"
 OUTDIR="${2:-${ROOT}/out/$(platform_outdir_name "$PLATFORM")}"
 BINDIR="${OUTDIR}/bin"
 UTILDIR="${OUTDIR}/utils"
-MAX_GLIBC_VERSION="${MAX_GLIBC_VERSION:-2.39}"
+MAX_GLIBC_VERSION="2.39"
 
-need_cmd file; need_cmd readelf; need_cmd python3; need_cmd ffmpeg; need_cmd docker
-[[ "$MAX_GLIBC_VERSION" =~ ^[0-9]+(\.[0-9]+)+$ ]] || die "invalid MAX_GLIBC_VERSION"
+need_cmd file; need_cmd readelf; need_cmd ldd; need_cmd python3; need_cmd ffmpeg; need_cmd docker
 [[ -d "$BINDIR" && -d "$UTILDIR" && -f "${OUTDIR}/BUILDINFO.json" ]] || die "incomplete build output"
 [[ -f "${OUTDIR}/licenses/LICENSE.txt" && -f "${OUTDIR}/licenses/AES-Brian-Gladman.txt" \
   && -f "${OUTDIR}/licenses/GCC-RUNTIME-LIBRARY-EXCEPTION.txt" ]] || die "missing license files"
 grep -q 'Dr Brian Gladman' "${OUTDIR}/licenses/AES-Brian-Gladman.txt" || die "AES notice missing Gladman"
 grep -q 'GCC RUNTIME LIBRARY EXCEPTION' "${OUTDIR}/licenses/GCC-RUNTIME-LIBRARY-EXCEPTION.txt" \
   || die "GCC Runtime Library Exception notice is incomplete"
-if find "$OUTDIR" \( -name '*.h' -o -name '*.a' -o -name '*.so' -o -name '*.bat' \) | grep -q .; then
-  die "build output must not contain headers, libraries, or .bat files"
+if find "$OUTDIR" \( -name '*.h' -o -name '*.a' -o -name '*.so' -o -name '*.bat' -o -name '*.pyc' -o -name '__pycache__' \) | grep -q .; then
+  die "build output must not contain headers, libraries, .bat files, or Python bytecode"
 fi
 [[ ! -d "${OUTDIR}/docs" && ! -d "${OUTDIR}/include" && ! -d "${OUTDIR}/lib" ]] \
   || die "build output must not contain docs, headers, or lib directories"
@@ -39,7 +38,13 @@ mapfile -t TOOLS < <(bento4_compiled_tools)
 mapfile -t WRAPPERS < <(bento4_wrappers)
 [[ "${#TOOLS[@]}" -eq 26 && "${#WRAPPERS[@]}" -eq 3 ]] || die "unexpected tool list"
 for tool in "${TOOLS[@]}"; do [[ -x "${BINDIR}/${tool}" ]] || die "missing compiled tool: $tool"; done
-for wrapper in "${WRAPPERS[@]}"; do [[ -x "${BINDIR}/${wrapper}" ]] || die "missing wrapper: $wrapper"; done
+for wrapper in "${WRAPPERS[@]}"; do
+  [[ -x "${BINDIR}/${wrapper}" ]] || die "missing wrapper: $wrapper"
+  shebang="$(head -n 1 "${BINDIR}/${wrapper}")"
+  [[ "$shebang" =~ ^#![[:space:]]*/bin/bash([[:space:]]|$) || "$shebang" =~ ^#![[:space:]]*/usr/bin/env[[:space:]]+bash([[:space:]]|$) ]] \
+    || die "$wrapper is not a bash script: $shebang"
+  file -b "${BINDIR}/${wrapper}" | grep -qi 'shell script' || die "$wrapper is not a shell script"
+done
 shopt -s nullglob
 utils=( "${UTILDIR}/"*.py )
 bin_entries=( "${BINDIR}/"* )
@@ -91,12 +96,29 @@ for tool in "${TOOLS[@]}"; do
   [[ "$info" == *"ELF 64-bit"* && "$info" == *"$expected_arch"* ]] || die "$bin arch mismatch: $info"
   dyn="$(readelf -d "$bin")"
   printf '%s\n' "$dyn" | grep -Eq 'RPATH|RUNPATH' && die "$bin has RPATH or RUNPATH"
+  needed=()
   bad=()
   while IFS= read -r lib; do
     [[ -n "$lib" ]] || continue
+    needed+=("$lib")
     is_allowed_needed "$lib" || bad+=("$lib")
   done < <(printf '%s\n' "$dyn" | awk '/\(NEEDED\)/ { gsub(/[][]/, "", $NF); print $NF }')
   ((${#bad[@]} == 0)) || die "$bin has unexpected DT_NEEDED: ${bad[*]}"
+  ldd_out="$(ldd "$bin")"
+  printf '%s\n' "$ldd_out" | grep -q 'not found' && die "$bin has unresolved ldd libraries"
+  ldd_bad=()
+  while IFS= read -r lib; do
+    [[ -n "$lib" ]] || continue
+    is_allowed_needed "$lib" || ldd_bad+=("$lib")
+  done < <(printf '%s\n' "$ldd_out" | awk '
+    /linux-vdso/ { next }
+    /=>/ { print $1; next }
+    /^\// { n=$1; sub(".*/", "", n); print n }
+  ')
+  ((${#ldd_bad[@]} == 0)) || die "$bin ldd reported libraries outside the readelf allowlist: ${ldd_bad[*]}"
+  for lib in "${needed[@]}"; do
+    printf '%s\n' "$ldd_out" | grep -q "$lib" || die "$bin DT_NEEDED $lib is missing from ldd output"
+  done
   too_new=()
   while IFS= read -r version; do
     [[ -n "$version" ]] || continue
@@ -144,4 +166,5 @@ docker run --rm -v "${OUTDIR}:/bento4:ro" -w /bento4 python:3.13.16-slim-trixie@
   bin/mp4hls --help >/dev/null
 '
 
+strip_python_bytecode "$OUTDIR"
 printf 'Verified %s Bento4 build in %s\n' "$PLATFORM" "$OUTDIR"
